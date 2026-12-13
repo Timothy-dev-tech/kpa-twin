@@ -51,23 +51,10 @@ kpa-twin/
 
 ## 3. Running Locally in VS Code
 
-> **Important:** Because this project uses ES6 Modules (`<script type="module">`) and a module Web Worker (`aiWorker.js`), you must serve it over HTTP rather than opening `index.html` via `file://`.
-
-### Option A: VS Code Live Server (Recommended)
+### VS Code Live Server 
 1. Open the `kpa-twin/` folder in **VS Code**.
 2. Install the **Live Server** extension (`ritwickdey.LiveServer`).
 3. Right-click `index.html` and choose **Open with Live Server**.
-
-### Option B: Terminal HTTP Server
-```bash
-cd kpa-twin
-npx serve .
-# or with Python:
-python3 -m http.server 5500
-```
-Then open `http://localhost:5500` (or the printed port) in Chrome, Edge, or Firefox.
-
----
 
 ## 4. Interactive Controls & Fault Scenarios
 
