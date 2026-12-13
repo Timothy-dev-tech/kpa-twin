@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KPA Mombasa Port — 3D Berth & Hazmat Triage Twin (Case Study A1)</title>
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+    <link rel="stylesheet" href="./css/styles.css" />
+  <script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
+  <body>
+    <!-- Operator & Viva Tuning HUD -->
+    <aside class="hud-panel">
+      <h1 class="hud-title">KPA Mombasa Port 3D Twin</h1>
+      <div class="hud-sub">Case Study A1 · A* Search + Naive Bayes + Non-Monotonic Logic</div>
+
+      <div class="section-label">Fault & Anomaly Injectors</div>
+      <div class="btn-grid">
+        <button id="btn-hazmat3">Class 3 Thermal Spike</button>
+        <button id="btn-hazmat6">Class 6 Toxic Leak</button>
+        <button id="btn-crane">Crane #1 Breakdown</button>
+        <button id="btn-reefer">Reefer Power Fault</button>
+      </div>
+      <button id="btn-reset" class="btn-reset">Reset All Telemetry to Nominal</button>
+
+      <div class="section-label">Live ML & A* Search Metrics</div>
+      <div class="metric-row">
+        <span>Naive Bayes Delay</span>
+        <strong id="ui-ml-pred">ON_TIME</strong>
+      </div>
+      <div class="metric-row">
+        <span>A* Yard Route</span>
+        <strong id="ui-astar-cost">Computing...</strong>
+      </div>
+
+      <div class="section-label">Viva Live Hyperparameters</div>
+      <div class="slider-row">
+        <label><span>A* Hazard Weight</span><span id="val-hazard-weight">18</span></label>
+        <input id="param-hazard-weight" type="range" min="2" max="50" step="2" value="18" />
+      </div>
+      <div class="slider-row">
+        <label><span>Naive Bayes Laplace Alpha</span><span id="val-alpha">1.0</span></label>
+        <input id="param-alpha" type="range" min="0.1" max="5.0" step="0.1" value="1.0" />
+      </div>
+      <div class="slider-row">
+        <label><span>R01 Thermal Threshold</span><span id="val-temp-thresh">48°C</span></label>
+        <input id="param-temp-thresh" type="range" min="35" max="65" step="1" value="48" />
+      </div>
+
+      <div class="section-label">Explainable AI (WHY & HOW)</div>
+      <div id="ui-xai-why" class="xai-box">Waiting for worker inference...</div>
+
+      <div class="section-label">Non-Monotonic Belief Revisions</div>
+      <div id="ui-retracted" class="xai-box"></div>
+
+      <div class="section-label">Fired Rule Proof Chain</div>
+      <div id="ui-fired-rules"></div>
+    </aside>
+
+    <div class="hint-bar">
+      Click 3D Hazmat/Reefer stacks to inject faults · Drag to orbit · WASD to fly
+    </div>
+
+    <!-- A-Frame 3D Kilindini Container Terminal Scene -->
+    <a-scene
+      renderer="antialias: true; colorManagement: true"
+      background="color: #0b1628"
+      fog="type: exponential; color: #0b1628; density: 0.012"
+      cursor="rayOrigin: mouse"
+      raycaster="objects: .clickable"
+    >
+      <!-- Camera Rig -->
+      <a-entity id="rig" position="2 15 19" rotation="-34 10 0">
+        <a-camera wasd-controls="acceleration: 24" look-controls="pointerLockEnabled: false"></a-camera>
+      </a-entity>
+
+      <!-- Studio + Coastal Harbour Lighting -->
+      <a-light type="ambient" color="#94a3b8" intensity="0.7"></a-light>
+      <a-light type="directional" color="#fef3c7" intensity="1.15" position="18 28 16"></a-light>
+      <a-light type="directional" color="#38bdf8" intensity="0.45" position="-18 14 -14"></a-light>
+
+      <!-- Kilindini Harbour Ocean & Concrete Terminal Apron -->
+      <a-plane position="0 -0.4 -24" rotation="-90 0 0" width="90" height="32" color="#0c4a6e" roughness="0.2"></a-plane>
+      <a-box position="0 -0.2 0" width="36" height="0.4" depth="28" color="#1e293b" roughness="0.85"></a-box>
+
+      <!-- Berth Quay Wall & Ship-to-Shore (STS) Gantry Cranes -->
+      <a-box position="0 0.25 -12.5" width="36" height="0.6" depth="2.2" color="#334155"></a-box>
+
+      <!-- Gantry Crane #1 (Berth 11) -->
+      <a-entity position="-11 0 -11.5">
+        <a-box position="-1.5 4.5 0" width="0.6" height="9" depth="0.6" color="#d97706"></a-box>
+        <a-box position="1.5 4.5 0" width="0.6" height="9" depth="0.6" color="#d97706"></a-box>
+        <a-box id="crane-1-boom" position="0 9.1 -1.2" width="4.2" height="0.6" depth="10" color="#f59e0b"></a-box>
+      </a-entity>
+
+      <!-- Gantry Crane #2 (Berth 12) -->
+      <a-entity position="8 0 -11.5">
+        <a-box position="-1.5 4.5 0" width="0.6" height="9" depth="0.6" color="#d97706"></a-box>
+        <a-box position="1.5 4.5 0" width="0.6" height="9" depth="0.6" color="#d97706"></a-box>
+        <a-box position="0 9.1 -1.2" width="4.2" height="0.6" depth="10" color="#f59e0b"></a-box>
+      </a-entity>
+
+      <!-- Procedural Container Stacks (Matching Static Obstacles & Clickable Fault Stacks) -->
+      <!-- Standard Dry Stack Block A -->
+      <a-box position="-8 1.0 -4.8" width="5.4" height="2.0" depth="4.8" color="#1d4ed8"></a-box>
+      <a-box position="-8 2.8 -4.8" width="5.2" height="1.6" depth="4.4" color="#0369a1"></a-box>
+
+      <!-- Standard Dry Stack Block D -->
+      <a-box position="6.4 1.0 -4.8" width="5.4" height="2.0" depth="4.8" color="#0f766e"></a-box>
+      <a-box position="6.4 2.8 -4.8" width="5.2" height="1.6" depth="4.4" color="#115e59"></a-box>
+
+      <!-- Raycast-Clickable IMDG Class 3 Flammable Hazmat Stack (Grid 4,3 -> x=-1.6, z=-1.6) -->
+      <a-entity position="-1.6 0 -1.6">
+        <a-box
+          id="stack-hazmat3"
+          position="0 1.2 0"
+          width="2.8"
+          height="2.4"
+          depth="2.8"
+          port-container="stackId: HAZ-3A; cargoType: HAZMAT3; baseColor: #b45309; faulty: false"
+        ></a-box>
+        <a-text value="IMDG CLASS 3\n(Click Fault)" position="0 2.9 0" align="center" color="#fde68a" width="7" side="double"></a-text>
+        <a-entity id="sprinklers-hazmat3" position="0 0.2 0" sprinkler-particles="active: false"></a-entity>
+      </a-entity>
+
+      <!-- Raycast-Clickable IMDG Class 6.1 Toxic Hazmat Stack (Grid 5,4 -> x=1.6, z=1.6) -->
+      <a-entity position="1.6 0 1.6">
+        <a-box
+          id="stack-hazmat6"
+          position="0 1.2 0"
+          width="2.8"
+          height="2.4"
+          depth="2.8"
+          port-container="stackId: HAZ-6B; cargoType: HAZMAT6; baseColor: #6d28d9; faulty: false"
+        ></a-box>
+        <a-text value="IMDG CLASS 6\n(Click Leak)" position="0 2.9 0" align="center" color="#ddd6fe" width="7" side="double"></a-text>
+      </a-entity>
+
+      <!-- Raycast-Clickable Reefer Cold-Chain Stack (Grid 6,5 -> x=4.8, z=4.8) -->
+      <a-entity position="6.4 0 4.8">
+        <a-box
+          id="stack-reefer"
+          position="0 1.2 0"
+          width="5.2"
+          height="2.4"
+          depth="2.8"
+          port-container="stackId: REEFER-C1; cargoType: REEFER; baseColor: #0284c7; faulty: false"
+        ></a-box>
+        <a-text value="REEFER STACK\n(Click Power Fault)" position="0 2.9 0" align="center" color="#bae6fd" width="7" side="double"></a-text>
+      </a-entity>
+
+      <!-- SGR Freight Rail Gate Goal Beacon (Grid 9,6 -> x=14.4, z=8.0) -->
+      <a-entity position="14.4 0 8.0">
+        <a-box position="0 0.8 0" width="2.6" height="1.6" depth="2.6" color="#059669" opacity="0.7"></a-box>
+        <a-text value="SGR RAIL GATE" position="0 2.3 0" align="center" color="#6ee7b7" width="8" side="double"></a-text>
+      </a-entity>
+
+      <!-- Dynamic 3D A* Route Visualizer -->
+      <a-entity id="astar-visualizer" astar-path-visualizer></a-entity>
+
+      <!-- Automated Guided Vehicles (AGVs) -->
+      <a-entity id="agv-1" position="-14.4 0.35 -8.0" agv-mover="speed: 4.5">
+        <a-box width="1.3" height="0.6" depth="2.2" color="#fbbf24"></a-box>
+        <a-box position="0 0.65 0" width="1.1" height="0.7" depth="1.8" color="#2563eb"></a-box>
+      </a-entity>
+
+      <a-entity id="agv-2" position="-8.0 0.35 -8.0" agv-mover="speed: 4.0; phaseOffset: 0.4">
+        <a-box width="1.3" height="0.6" depth="2.2" color="#fbbf24"></a-box>
+        <a-box position="0 0.65 0" width="1.1" height="0.7" depth="1.8" color="#0d9488"></a-box>
+      </a-entity>
+
+      <!-- Floating 3D Diegetic Explainable AI (XAI) Trace Board -->
+      <a-entity id="xai-3d-panel" position="11.5 6.8 -6.5" rotation="0 -28 0" xai-3d-hud>
+        <a-plane width="11.5" height="6.2" color="#090f1a" opacity="0.92" material="shader: flat; side: double"></a-plane>
+        <a-plane width="11.7" height="6.4" position="0 0 -0.02" color="#0ea5e9" opacity="0.45" material="shader: flat; side: double"></a-plane>
+        <a-text
+          class="xai-hud-text"
+          value="Initializing Neuro-Symbolic Trace..."
+          position="-5.3 2.7 0.05"
+          align="left"
+          anchor="left"
+          baseline="top"
+          color="#e2e8f0"
+          width="10.6"
+          wrap-count="58"
+        ></a-text>
+      </a-entity>
+    </a-scene>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>
