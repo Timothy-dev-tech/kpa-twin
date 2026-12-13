@@ -1,0 +1,555 @@
+{
+  "metadata": {
+    "domain": "Kenya Ports Authority (KPA) — Kilindini Container Terminal, Mombasa",
+    "caseStudy": "A1: Mombasa Port Berth & Hazmat Triage Twin",
+    "conflictResolutionStrategy": "PRIORITY_SPECIFICITY_THEN_CF",
+    "priorityTiers": {
+      "SAFETY_ISOLATION": 100,
+      "NON_MONOTONIC_RETRACT": 90,
+      "HAZMAT_MITIGATION": 80,
+      "AGV_REROUTE": 65,
+      "REEFER_COOLING": 50,
+      "BERTH_SCHEDULE": 20
+    }
+  },
+  "foplConstraints": [
+    {
+      "id": "FOPL-1",
+      "formula": "∀c (IMDG_Flammable(c) ∧ Temp(c) ≥ T_crit) → ActivateSprinklers(c) ∧ ¬TransitLaneClear(lane(c))",
+      "description": "Any flammable IMDG Class 3 container exceeding thermal threshold requires immediate suppression and lane revocation."
+    },
+    {
+      "id": "FOPL-2",
+      "formula": "∀c (IMDG_Toxic(c) ∧ GasLeak(c)) → IsolateSector(sector(c), 2) ∧ HaltAGVsInSector(sector(c))",
+      "description": "Any toxic Class 6.1 leak enforces a 2-cell exclusion radius and halts nearby AGV traffic."
+    },
+    {
+      "id": "FOPL-3",
+      "formula": "∀v,l (IsolateSector(s) ∧ PassesThrough(l, s)) → PreemptSchedule(v) ≻ VesselTurnaround(v)",
+      "description": "Conflict resolution: hazmat isolation strictly preempts normal vessel turnaround schedules."
+    },
+    {
+      "id": "FOPL-4",
+      "formula": "∀c (Reefer(c) ∧ PowerFault(c) ∧ AmbientTemp > 30) → DispatchMobileGenSet(c)",
+      "description": "Mombasa coastal heat requires backup generator dispatch on reefer power loss."
+    }
+  ],
+  "defaults": [
+    {
+      "fact": "transit_lane_clear_A",
+      "value": true,
+      "cf": 0.90,
+      "label": "Default: North Berth Transit Lane A is clear"
+    },
+    {
+      "fact": "transit_lane_clear_B",
+      "value": true,
+      "cf": 0.90,
+      "label": "Default: Central Hazmat Corridor B is clear"
+    },
+    {
+      "fact": "berth_turnaround_normal",
+      "value": true,
+      "cf": 0.85,
+      "label": "Default: Standard vessel turnaround schedule active"
+    },
+    {
+      "fact": "crane_gantry_1_operational",
+      "value": true,
+      "cf": 0.92,
+      "label": "Default: STS Gantry Crane #1 operational"
+    },
+    {
+      "fact": "reefer_grid_stable",
+      "value": true,
+      "cf": 0.88,
+      "label": "Default: Reefer stack power bus stable"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "name": "IMDG Class 3 Thermal Runaway Isolation",
+      "priority": 100,
+      "tier": "SAFETY_ISOLATION",
+      "cf": 0.96,
+      "fopl": "IMDG_Class3(c) ∧ Temp(c) ≥ 48 → CriticalFireRisk(c) ∧ ActivateSprinklers(c)",
+      "conditions": [
+        { "fact": "hazmat_class3_active", "op": "eq", "value": true },
+        { "fact": "container_temp_c", "op": "gte", "value": 48 }
+      ],
+      "retracts": ["transit_lane_clear_B", "berth_turnaround_normal"],
+      "conclusions": [
+        { "fact": "critical_fire_risk", "value": true },
+        { "fact": "sprinklers_engaged", "value": true },
+        { "fact": "safety_isolation_active", "value": true }
+      ],
+      "explanation": "Flammable IMDG Class 3 container exceeded thermal threshold; non-monotonically retracted Lane B clearance and triggered fire-suppression sprinklers."
+    },
+    {
+      "id": "R02",
+      "name": "IMDG Class 6 Toxic Gas Leak Containment",
+      "priority": 100,
+      "tier": "SAFETY_ISOLATION",
+      "cf": 0.97,
+      "fopl": "IMDG_Class6(c) ∧ GasPPM(c) ≥ 35 → ToxicPlumeAlert(c) ∧ SealPerimeter(c)",
+      "conditions": [
+        { "fact": "hazmat_class6_leak", "op": "eq", "value": true },
+        { "fact": "gas_ppm", "op": "gte", "value": 35 }
+      ],
+      "retracts": ["transit_lane_clear_A", "transit_lane_clear_B", "berth_turnaround_normal"],
+      "conclusions": [
+        { "fact": "toxic_plume_alert", "value": true },
+        { "fact": "hazmat_team_dispatched", "value": true },
+        { "fact": "safety_isolation_active", "value": true }
+      ],
+      "explanation": "Toxic chemical plume detected (>=35 ppm); revoked both Yard Lanes A & B and suspended berth vessel turnaround."
+    },
+    {
+      "id": "R03",
+      "name": "Non-Monotonic Lane A Revocation on Crane Fault",
+      "priority": 90,
+      "tier": "NON_MONOTONIC_RETRACT",
+      "cf": 0.93,
+      "fopl": "CraneOutage(G1) ∧ WindKnots ≥ 22 → ¬TransitLaneClear(A)",
+      "conditions": [
+        { "fact": "crane_fault_active", "op": "eq", "value": true },
+        { "fact": "wind_knots", "op": "gte", "value": 22 }
+      ],
+      "retracts": ["transit_lane_clear_A", "crane_gantry_1_operational"],
+      "conclusions": [
+        { "fact": "lane_a_blocked", "value": true },
+        { "fact": "agv_reroute_required", "value": true }
+      ],
+      "explanation": "Gantry Crane #1 fault under coastal wind gust (>=22 kt) invalidates prior default assumption that Lane A is clear."
+    },
+    {
+      "id": "R04",
+      "name": "Safety Isolation Overrides Vessel Turnaround",
+      "priority": 100,
+      "tier": "SAFETY_ISOLATION",
+      "cf": 0.98,
+      "fopl": "SafetyIsolationActive ∧ ML_SevereDelayRisk → PreemptBerthOperations",
+      "conditions": [
+        { "fact": "safety_isolation_active", "op": "eq", "value": true }
+      ],
+      "retracts": ["berth_turnaround_normal"],
+      "conclusions": [
+        { "fact": "berth_turnaround_preempted", "value": true },
+        { "fact": "agv_reroute_required", "value": true }
+      ],
+      "explanation": "Conflict Resolution Tier 100: Hazmat isolation strictly overrides normal vessel turnaround schedules."
+    },
+    {
+      "id": "R05",
+      "name": "ML Severe Crane Delay Escalation",
+      "priority": 65,
+      "tier": "AGV_REROUTE",
+      "cf": 0.87,
+      "fopl": "ML_Pred(SEVERE_DELAY) ∧ P_delay ≥ 0.55 → RerouteAGVsToBerth14",
+      "conditions": [
+        { "fact": "ml_delay_class", "op": "eq", "value": "SEVERE_DELAY" },
+        { "fact": "ml_delay_prob", "op": "gte", "value": 0.55 }
+      ],
+      "retracts": ["berth_turnaround_normal"],
+      "conclusions": [
+        { "fact": "berth_congestion_critical", "value": true },
+        { "fact": "agv_reroute_required", "value": true }
+      ],
+      "explanation": "Naive Bayes classifier predicts SEVERE_DELAY with high posterior confidence; triggering dynamic A* AGV yard rerouting."
+    },
+    {
+      "id": "R06",
+      "name": "ML Moderate Delay Buffer Allocation",
+      "priority": 60,
+      "tier": "AGV_REROUTE",
+      "cf": 0.78,
+      "fopl": "ML_Pred(MODERATE_DELAY) ∧ BerthQueue ≥ 4 → AssignStagingBuffer",
+      "conditions": [
+        { "fact": "ml_delay_class", "op": "eq", "value": "MODERATE_DELAY" },
+        { "fact": "berth_queue", "op": "gte", "value": 4 }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "staging_buffer_active", "value": true },
+        { "fact": "agv_speed_governed", "value": true }
+      ],
+      "explanation": "Moderate crane delay forecast combined with >=4 queued vessels engages yard staging buffer."
+    },
+    {
+      "id": "R07",
+      "name": "Reefer Compressor Thermal Spike",
+      "priority": 80,
+      "tier": "HAZMAT_MITIGATION",
+      "cf": 0.89,
+      "fopl": "ReeferFault(c) ∧ ContainerTemp ≥ 12 → CargoSpoilageAlert(c)",
+      "conditions": [
+        { "fact": "reefer_fault_active", "op": "eq", "value": true },
+        { "fact": "reefer_temp_c", "op": "gte", "value": 12 }
+      ],
+      "retracts": ["reefer_grid_stable"],
+      "conclusions": [
+        { "fact": "reefer_spoilage_risk", "value": true },
+        { "fact": "priority_repair_dispatched", "value": true }
+      ],
+      "explanation": "Cold-chain reefer box rose above +12°C during power fault; retracted grid stability and dispatched reefer technician."
+    },
+    {
+      "id": "R08",
+      "name": "Mombasa Coastal Heat Reefer Load Surge",
+      "priority": 50,
+      "tier": "REEFER_COOLING",
+      "cf": 0.82,
+      "fopl": "AmbientTemp ≥ 32 ∧ ReeferLoadPct ≥ 75 → EngageAuxChillerBus",
+      "conditions": [
+        { "fact": "ambient_temp_c", "op": "gte", "value": 32 },
+        { "fact": "reefer_load_pct", "op": "gte", "value": 75 }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "aux_chiller_engaged", "value": true }
+      ],
+      "explanation": "High Kilindini ambient heat (>=32°C) and >=75% reefer occupancy activates auxiliary chiller power bus."
+    },
+    {
+      "id": "R09",
+      "name": "Thermal Radiation Adjacent Stack Risk",
+      "priority": 80,
+      "tier": "HAZMAT_MITIGATION",
+      "cf": 0.88,
+      "fopl": "CriticalFireRisk(c) ∧ AdjacentReefer(c) → CoolAdjacentStack",
+      "conditions": [
+        { "fact": "critical_fire_risk", "op": "eq", "value": true },
+        { "fact": "reefer_load_pct", "op": "gte", "value": 50 }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "water_curtain_active", "value": true }
+      ],
+      "explanation": "Adjacent reefer stack threatened by radiant heat; activating perimeter cooling water curtain."
+    },
+    {
+      "id": "R10",
+      "name": "Dual Hazmat Thermal + Toxic Compound Escalation",
+      "priority": 100,
+      "tier": "SAFETY_ISOLATION",
+      "cf": 0.99,
+      "fopl": "CriticalFireRisk ∧ ToxicPlumeAlert → FullYardEvacuation",
+      "conditions": [
+        { "fact": "critical_fire_risk", "op": "eq", "value": true },
+        { "fact": "toxic_plume_alert", "op": "eq", "value": true }
+      ],
+      "retracts": ["transit_lane_clear_A", "transit_lane_clear_B", "berth_turnaround_normal", "crane_gantry_1_operational"],
+      "conclusions": [
+        { "fact": "full_yard_evacuation", "value": true },
+        { "fact": "kpa_fire_brigade_alert", "value": true }
+      ],
+      "explanation": "Simultaneous Class 3 thermal fire risk and Class 6 toxic release triggers maximum priority KPA Fire Brigade emergency lockdown."
+    },
+    {
+      "id": "R11",
+      "name": "High Wind Crane Boom Lockout",
+      "priority": 80,
+      "tier": "HAZMAT_MITIGATION",
+      "cf": 0.91,
+      "fopl": "WindKnots ≥ 28 → LockCraneBoom ∧ SuspendLift",
+      "conditions": [
+        { "fact": "wind_knots", "op": "gte", "value": 28 }
+      ],
+      "retracts": ["crane_gantry_1_operational"],
+      "conclusions": [
+        { "fact": "crane_storm_locked", "value": true },
+        { "fact": "agv_reroute_required", "value": true }
+      ],
+      "explanation": "Indian Ocean monsoon gust (>=28 knots) locks STS crane boom and halts container hoisting."
+    },
+    {
+      "id": "R12",
+      "name": "Toxic Plume Wind Drift Downwind Sector Alert",
+      "priority": 85,
+      "tier": "HAZMAT_MITIGATION",
+      "cf": 0.86,
+      "fopl": "ToxicPlumeAlert ∧ WindKnots ≥ 15 → ExpandExclusionRadius(2)",
+      "conditions": [
+        { "fact": "toxic_plume_alert", "op": "eq", "value": true },
+        { "fact": "wind_knots", "op": "gte", "value": 15 }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "exclusion_radius_expanded", "value": true }
+      ],
+      "explanation": "Coastal breeze (>=15 kt) disperses toxic vapor plume; A* hazard exclusion radius expanded to 2 grid cells."
+    },
+    {
+      "id": "R13",
+      "name": "AGV Dynamic A* Hazard Avoidance",
+      "priority": 65,
+      "tier": "AGV_REROUTE",
+      "cf": 0.94,
+      "fopl": "AGV_RerouteRequired ∧ ¬TransitLaneClear(B) → ComputeAStarAlternate",
+      "conditions": [
+        { "fact": "agv_reroute_required", "op": "eq", "value": true }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "astar_replan_active", "value": true }
+      ],
+      "explanation": "Engages A* heuristic pathfinder with elevated hazard edge penalties to steer AGVs safely around blocked bays."
+    },
+    {
+      "id": "R14",
+      "name": "Berth Queue Overflow Diversion to Berth 16",
+      "priority": 45,
+      "tier": "AGV_REROUTE",
+      "cf": 0.80,
+      "fopl": "BerthQueue ≥ 6 ∧ ¬SafetyIsolationActive → DivertFeederVessel",
+      "conditions": [
+        { "fact": "berth_queue", "op": "gte", "value": 6 },
+        { "fact": "safety_isolation_active", "op": "neq", "value": true }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "feeder_diverted_berth16", "value": true }
+      ],
+      "explanation": "Severe vessel queue (>=6) without active hazmat emergency diverts incoming feeder vessel to Berth 16."
+    },
+    {
+      "id": "R15",
+      "name": "Sprinkler Water Pressure Verification",
+      "priority": 75,
+      "tier": "HAZMAT_MITIGATION",
+      "cf": 0.92,
+      "fopl": "SprinklersEngaged ∧ AmbientTemp ≥ 25 → FoamMixInject",
+      "conditions": [
+        { "fact": "sprinklers_engaged", "op": "eq", "value": true },
+        { "fact": "ambient_temp_c", "op": "gte", "value": 25 }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "afff_foam_dosing_active", "value": true }
+      ],
+      "explanation": "Class 3 hydrocarbon thermal suppression augmented with AFFF foam dosing."
+    },
+    {
+      "id": "R16",
+      "name": "Reefer Cold-Chain Priority Crane Slot",
+      "priority": 55,
+      "tier": "REEFER_COOLING",
+      "cf": 0.84,
+      "fopl": "ReeferSpoilageRisk ∧ ¬SafetyIsolationActive → PrioritizeReeferDischarge",
+      "conditions": [
+        { "fact": "reefer_spoilage_risk", "op": "eq", "value": true },
+        { "fact": "safety_isolation_active", "op": "neq", "value": true }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "reefer_priority_slot", "value": true }
+      ],
+      "explanation": "Perishable horticultural cargo at spoilage risk receives priority crane discharge when yard is safe."
+    },
+    {
+      "id": "R17",
+      "name": "Crane Age Maintenance Alert on Delay",
+      "priority": 40,
+      "tier": "BERTH_SCHEDULE",
+      "cf": 0.76,
+      "fopl": "CraneAge ≥ 12 ∧ ML_Pred(SEVERE_DELAY) → SchedulePreventiveInspection",
+      "conditions": [
+        { "fact": "crane_age_years", "op": "gte", "value": 12 },
+        { "fact": "ml_delay_class", "op": "eq", "value": "SEVERE_DELAY" }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "crane_pm_ticket_created", "value": true }
+      ],
+      "explanation": "Aging gantry crane (>=12 yrs) contributing to Naive Bayes severe delay prediction logs preventive maintenance ticket."
+    },
+    {
+      "id": "R18",
+      "name": "SGR Rail Transfer Gate Hold During Isolation",
+      "priority": 90,
+      "tier": "NON_MONOTONIC_RETRACT",
+      "cf": 0.91,
+      "fopl": "SafetyIsolationActive → HoldSGRRailShunting",
+      "conditions": [
+        { "fact": "safety_isolation_active", "op": "eq", "value": true }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "sgr_rail_gate_held", "value": true }
+      ],
+      "explanation": "Halts Standard Gauge Railway (SGR) cargo shunting inside terminal until hazmat isolation is cleared."
+    },
+    {
+      "id": "R19",
+      "name": "Reefer Generator Backup Fuel Check",
+      "priority": 50,
+      "tier": "REEFER_COOLING",
+      "cf": 0.81,
+      "fopl": "AuxChillerEngaged ∧ ReeferSpoilageRisk → DeployMobileGenSet",
+      "conditions": [
+        { "fact": "aux_chiller_engaged", "op": "eq", "value": true },
+        { "fact": "reefer_spoilage_risk", "op": "eq", "value": true }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "mobile_genset_deployed", "value": true }
+      ],
+      "explanation": "Both auxiliary bus stress and active reefer fault require mobile diesel generator unit at Block C."
+    },
+    {
+      "id": "R20",
+      "name": "Mild Thermal Watch Pre-Alarm",
+      "priority": 70,
+      "tier": "HAZMAT_MITIGATION",
+      "cf": 0.74,
+      "fopl": "HazmatClass3 ∧ Temp ∈ [38, 48) → ThermalWatchMonitor",
+      "conditions": [
+        { "fact": "hazmat_class3_active", "op": "eq", "value": true },
+        { "fact": "container_temp_c", "op": "gte", "value": 38 },
+        { "fact": "container_temp_c", "op": "lt", "value": 48 }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "thermal_watch_active", "value": true }
+      ],
+      "explanation": "Elevated Class 3 drum temperature (38–47°C) places stack on continuous IR thermal watch before critical threshold."
+    },
+    {
+      "id": "R21",
+      "name": "AGV Speed Reduction Near Hazmat Watch",
+      "priority": 60,
+      "tier": "AGV_REROUTE",
+      "cf": 0.83,
+      "fopl": "ThermalWatchActive → GovernAGVSpeed(50%)",
+      "conditions": [
+        { "fact": "thermal_watch_active", "op": "eq", "value": true }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "agv_speed_governed", "value": true }
+      ],
+      "explanation": "Reduces AGV transit speed near thermally elevated hazmat bays to prevent vibration or collision."
+    },
+    {
+      "id": "R22",
+      "name": "Crane Breakdown Single-Lane Shuttle Mode",
+      "priority": 65,
+      "tier": "AGV_REROUTE",
+      "cf": 0.88,
+      "fopl": "CraneFaultActive ∧ ¬SafetyIsolationActive → EngageCrane2Shuttle",
+      "conditions": [
+        { "fact": "crane_fault_active", "op": "eq", "value": true },
+        { "fact": "safety_isolation_active", "op": "neq", "value": true }
+      ],
+      "retracts": ["crane_gantry_1_operational"],
+      "conclusions": [
+        { "fact": "crane2_shuttle_active", "value": true },
+        { "fact": "agv_reroute_required", "value": true }
+      ],
+      "explanation": "Crane #1 mechanical outage shifts AGV routing dynamically toward Gantry Crane #2 via A*."
+    },
+    {
+      "id": "R23",
+      "name": "Nominal Berth Turnaround Clearance",
+      "priority": 20,
+      "tier": "BERTH_SCHEDULE",
+      "cf": 0.90,
+      "fopl": "BerthTurnaroundNormal ∧ ML_Pred(ON_TIME) → MaintainOptimalSchedule",
+      "conditions": [
+        { "fact": "berth_turnaround_normal", "op": "eq", "value": true },
+        { "fact": "ml_delay_class", "op": "eq", "value": "ON_TIME" }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "optimal_turnaround_confirmed", "value": true }
+      ],
+      "explanation": "No active safety isolations and Naive Bayes predicts ON_TIME; standard Kilindini berth turnaround proceeds."
+    },
+    {
+      "id": "R24",
+      "name": "Toxic Sensor Low-Level Pre-Warning",
+      "priority": 70,
+      "tier": "HAZMAT_MITIGATION",
+      "cf": 0.72,
+      "fopl": "GasPPM ∈ [12, 35) → VentAlertAndInspect",
+      "conditions": [
+        { "fact": "gas_ppm", "op": "gte", "value": 12 },
+        { "fact": "gas_ppm", "op": "lt", "value": 35 }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "vapor_inspection_ordered", "value": true }
+      ],
+      "explanation": "Trace chemical vapor detected (12–34 ppm); dispatches KPA hazmat inspector with portable PID sniffer."
+    },
+    {
+      "id": "R25",
+      "name": "High Vessel TEU + Low Wind Fast-Track",
+      "priority": 25,
+      "tier": "BERTH_SCHEDULE",
+      "cf": 0.79,
+      "fopl": "BerthQueue ≤ 2 ∧ WindKnots < 15 ∧ ¬SafetyIsolationActive → DualTrolleyMode",
+      "conditions": [
+        { "fact": "berth_queue", "op": "lte", "value": 2 },
+        { "fact": "wind_knots", "op": "lt", "value": 15 },
+        { "fact": "safety_isolation_active", "op": "neq", "value": true }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "dual_trolley_fasttrack", "value": true }
+      ],
+      "explanation": "Calm coastal wind and light berth queue allow high-throughput dual-trolley crane lifts."
+    },
+    {
+      "id": "R26",
+      "name": "Fire Brigade Approach Corridor Clearance",
+      "priority": 95,
+      "tier": "SAFETY_ISOLATION",
+      "cf": 0.95,
+      "fopl": "KPAFireBrigadeAlert → ClearEmergencyAccessWay",
+      "conditions": [
+        { "fact": "kpa_fire_brigade_alert", "op": "eq", "value": true }
+      ],
+      "retracts": ["transit_lane_clear_A", "transit_lane_clear_B"],
+      "conclusions": [
+        { "fact": "emergency_corridor_reserved", "value": true }
+      ],
+      "explanation": "Reserves main perimeter gate apron exclusively for KPA foam tenders during full yard evacuation."
+    },
+    {
+      "id": "R27",
+      "name": "Reefer Critical Spoilage Override on Delay",
+      "priority": 58,
+      "tier": "REEFER_COOLING",
+      "cf": 0.85,
+      "fopl": "ReeferSpoilageRisk ∧ ML_Pred(SEVERE_DELAY) → DirectTruckGateBypass",
+      "conditions": [
+        { "fact": "reefer_spoilage_risk", "op": "eq", "value": true },
+        { "fact": "ml_delay_class", "op": "eq", "value": "SEVERE_DELAY" }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "direct_reefer_gate_bypass", "value": true }
+      ],
+      "explanation": "Severe crane delay combined with reefer fault authorizes direct chassis truck bypass to cold storage."
+    },
+    {
+      "id": "R28",
+      "name": "Post-Mitigation AGV Safe Passage Confirmation",
+      "priority": 30,
+      "tier": "AGV_REROUTE",
+      "cf": 0.88,
+      "fopl": "AStarReplanActive ∧ ¬FullYardEvacuation → ExecuteSafeDetour",
+      "conditions": [
+        { "fact": "astar_replan_active", "op": "eq", "value": true },
+        { "fact": "full_yard_evacuation", "op": "neq", "value": true }
+      ],
+      "retracts": [],
+      "conclusions": [
+        { "fact": "agv_safe_detour_confirmed", "value": true }
+      ],
+      "explanation": "AGVs execute verified A* hazard-free detour route around isolated container stack."
+    }
+  ]
+}
