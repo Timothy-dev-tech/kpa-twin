@@ -67,7 +67,7 @@ kpa-twin/
 
 ---
 
-## 5. 4-Member Team Split & Viva Defense Cheatsheet
+## 5. 4-Member Team Split & Viva Defense Sheet
 
 | Member | Primary Module(s) | Live Viva Modification Demo |
 | :--- | :--- | :--- |
